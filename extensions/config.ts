@@ -9,7 +9,8 @@
  * {
  *   "inspectModifier": "ctrl+shift",
  *   "pageOlderKey": "ctrl+alt+left",
- *   "pageNewerKey": "ctrl+alt+right"
+ *   "pageNewerKey": "ctrl+alt+right",
+ *   "pickerKey": "ctrl+alt+s"
  * }
  * ```
  *
@@ -37,6 +38,11 @@ export interface KeysConfig {
   pageOlderKey: KeyId;
   /** Opens a detail overlay on a newer page of cards. */
   pageNewerKey: KeyId;
+  /**
+   * Opens the subagent picker, a list to choose a subagent from.
+   * `undefined` leaves it unbound (`/saim-open` still works).
+   */
+  pickerKey: KeyId | undefined;
 }
 
 /**
@@ -49,9 +55,10 @@ export const DEFAULT_KEYS: KeysConfig = {
   inspectModifier: "ctrl+shift",
   pageOlderKey: "ctrl+alt+left",
   pageNewerKey: "ctrl+alt+right",
+  pickerKey: "ctrl+alt+s",
 };
 
-const KNOWN_FIELDS = ["inspectModifier", "pageOlderKey", "pageNewerKey"] as const;
+const KNOWN_FIELDS = ["inspectModifier", "pageOlderKey", "pageNewerKey", "pickerKey"] as const;
 
 const MODIFIERS = ["ctrl", "shift", "alt", "super"] as const;
 type Modifier = (typeof MODIFIERS)[number];
@@ -230,9 +237,31 @@ export function loadKeysConfig(): { keys: KeysConfig; path: string; problems: st
     else keys[field] = key!;
   }
 
+  if (file.pickerKey !== undefined) {
+    const value = file.pickerKey;
+    if (typeof value !== "string") {
+      problems.push(`${path}: "pickerKey" must be a string such as "ctrl+alt+s", or "off"`);
+    } else if (DISABLED.has(value.trim().toLowerCase())) {
+      keys.pickerKey = undefined;
+    } else {
+      const { key, problem } = parseKey(value);
+      if (problem) problems.push(`${path}: "pickerKey" ${problem}`);
+      else keys.pickerKey = key!;
+    }
+  }
+
   // Two functions on one chord would shadow whichever opened first.
-  if (keys.pageOlderKey === keys.pageNewerKey) {
-    problems.push(`${path}: "pageOlderKey" and "pageNewerKey" are both ${keys.pageOlderKey}`);
+  const bound = [
+    ["pageOlderKey", keys.pageOlderKey],
+    ["pageNewerKey", keys.pageNewerKey],
+    ["pickerKey", keys.pickerKey],
+  ] as const;
+  for (let a = 0; a < bound.length; a++) {
+    for (let b = a + 1; b < bound.length; b++) {
+      if (bound[a][1] !== undefined && bound[a][1] === bound[b][1]) {
+        problems.push(`${path}: "${bound[a][0]}" and "${bound[b][0]}" are both ${bound[a][1]}`);
+      }
+    }
   }
 
   return { keys, path, problems };

@@ -31,6 +31,8 @@
  *   more subagents than the visible window allows (Ctrl+Alt+Left/Right by
  *   default). Both are set in <agent dir>/subagent-in-memory.json; see
  *   extensions/config.ts.
+ * - Subagent picker (Ctrl+Alt+S by default, or /saim-open): a list of the
+ *   latest subagents; a digit, arrows + Enter, or a click opens one.
  * - --saim-no-tui CLI flag to start with the overlay disabled
  *
  * Results are written to ./.pi/subagent-in-memory/<mainSessionId>/subagent_<N>/result.md
@@ -44,7 +46,7 @@ import {
   createAgentSessionServices,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { AgentToolResult, AgentToolUpdateCallback, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { renderCard, type CardTheme } from "./tui-draw.ts";
 import { inspectKeyId, keyLabel, loadKeysConfig, modifierLabel } from "./config.ts";
@@ -415,6 +417,166 @@ function requestSubagentRender() {
   ensureSubagentWidget();
   try { widgetTui?.requestRender(); } catch {}
   try { activeDetailTui?.requestRender(); } catch {}
+}
+
+/**
+ * Open the detail overlay for one card. Shared by the numbered inspect
+ * shortcuts and the picker. `position` is the card's 1-based place in the
+ * visible window (0 when it is paged out), used for the close key.
+ */
+async function openSubagentDetail(ctx: ExtensionContext, card: SubagentCard, position: number): Promise<void> {
+  if (activeDetailDone) return;
+
+  await ctx.ui.custom<void>(
+    (tui: any, theme: any, _keybindings: any, done: (result: void) => void) => {
+      activeDetailTui = tui;
+      activeDetailDone = done;
+      return new SubagentDetailOverlay(card, position, theme, done);
+    },
+    {
+      overlay: true,
+      overlayOptions: {
+        anchor: "center",
+        width: "80%",
+        maxHeight: "80%",
+        minWidth: 60,
+      },
+    }
+  );
+
+  activeDetailTui = null;
+  activeDetailDone = null;
+  syncAnimationTimer();
+  requestSubagentRender();
+}
+
+// ── Subagent picker ─────────────────────────────────────────────
+// One easy key (`pickerKey`, Ctrl+Alt+S by default) or /saim-open opens a
+// list of the latest subagents, newest first; a digit, arrows + Enter, or a
+// click opens that subagent's detail overlay. Unlike the numbered shortcuts,
+// it reaches subagents that are paged out of the card window, and a click
+// works on hosts that only route the mouse to overlays.
+const PICKER_MAX_ITEMS = 9;
+
+function statusIcon(status: string): string {
+  return status === "created" ? "⏳" : status === "running" ? "⚡" : status === "completed" ? "✅" : "❌";
+}
+
+class SubagentPickerOverlay implements Focusable {
+  focused = false;
+  private selected = 0;
+  private itemTop = -1; // rendered line of the first item, for clicks
+  private pressIndex = -1;
+  private finished = false;
+
+  constructor(
+    private items: SubagentCard[],
+    private theme: any,
+    private tui: any,
+    private done: (card: SubagentCard | undefined) => void,
+  ) {}
+
+  private finish(card: SubagentCard | undefined): void {
+    if (this.finished) return;
+    this.finished = true;
+    this.done(card);
+  }
+
+  handleInput(data: string): void {
+    if (matchesKey(data, "escape")) return this.finish(undefined);
+    if (matchesKey(data, "return")) return this.finish(this.items[this.selected]);
+    if (/^[1-9]$/.test(data)) {
+      const item = this.items[Number(data) - 1];
+      if (item) this.finish(item);
+      return;
+    }
+    let next = this.selected;
+    if (matchesKey(data, "up") || data === "k") next--;
+    else if (matchesKey(data, "down") || data === "j") next++;
+    else return;
+    this.selected = (next + this.items.length) % this.items.length;
+    try { this.tui?.requestRender(); } catch {}
+  }
+
+  handleMouse(event: any): any {
+    const index = event.y - this.itemTop;
+    const onItem = this.itemTop >= 0 && index >= 0 && index < this.items.length;
+    if (event.type === "press") {
+      if (event.button !== "left" || !onItem) return undefined;
+      this.pressIndex = index;
+      this.selected = index;
+      return { handled: true, render: true };
+    }
+    // Open on the release or click of a press on the same row.
+    if ((event.type === "release" || event.type === "click") && onItem && index === this.pressIndex) {
+      this.finish(this.items[index]);
+      return { handled: true };
+    }
+    return undefined;
+  }
+
+  render(width: number): string[] {
+    const th = this.theme;
+    const innerW = Math.max(10, width - 2);
+    const row = (s: string) => {
+      const t = truncateToWidth(s, innerW);
+      return th.fg("border", "│") + t + " ".repeat(Math.max(0, innerW - visibleWidth(t))) + th.fg("border", "│");
+    };
+    const title = " Subagents ";
+    const lines: string[] = [
+      th.fg("border", "╭─") + th.fg("accent", th.bold(title)) +
+        th.fg("border", "─".repeat(Math.max(0, innerW - 1 - visibleWidth(title))) + "╮"),
+    ];
+    this.itemTop = lines.length;
+    this.items.forEach((sa, i) => {
+      const sel = i === this.selected;
+      const right = `#${sa.num}  ${formatElapsed(sa.startedAt, sa.endedAt)} `;
+      const left = truncateToWidth(
+        `${sel ? "▸" : " "} ${i + 1}  ${statusIcon(sa.status)} ${sa.title}`,
+        Math.max(1, innerW - visibleWidth(right) - 1),
+      );
+      const gap = " ".repeat(Math.max(1, innerW - visibleWidth(left) - visibleWidth(right)));
+      lines.push(row((sel ? th.fg("accent", th.bold(left)) : left) + gap + th.fg("dim", right)));
+    });
+    lines.push(th.fg("border", "├" + "─".repeat(innerW) + "┤"));
+    lines.push(row(th.fg("dim", " 1-9 or ↑↓+Enter or click to open · Esc to close")));
+    lines.push(th.fg("border", "╰" + "─".repeat(innerW) + "╯"));
+    return lines;
+  }
+
+  invalidate(): void {}
+}
+
+async function openSubagentPicker(ctx: ExtensionContext): Promise<void> {
+  if (!overlayEnabled) {
+    ctx.ui.notify("Subagent TUI overlay is disabled", "warning");
+    return;
+  }
+  if (activeDetailDone) return;
+  if (subagents.length === 0) {
+    ctx.ui.notify("No subagents yet", "info");
+    return;
+  }
+  const items = subagents.slice(-PICKER_MAX_ITEMS).reverse();
+  const picked = await ctx.ui.custom<SubagentCard | undefined>(
+    (tui: any, theme: any, _keybindings: any, done: (card: SubagentCard | undefined) => void) => {
+      activeDetailTui = tui;
+      activeDetailDone = () => done(undefined);
+      return new SubagentPickerOverlay(items, theme, tui, done);
+    },
+    {
+      overlay: true,
+      overlayOptions: { anchor: "center", width: "60%", minWidth: 50, maxHeight: "80%" },
+    }
+  );
+  activeDetailTui = null;
+  activeDetailDone = null;
+  if (picked) {
+    await openSubagentDetail(ctx, picked, getVisibleSubagents().indexOf(picked) + 1);
+  } else {
+    syncAnimationTimer();
+    requestSubagentRender();
+  }
 }
 
 // ── Detail overlay component ────────────────────────────────────
@@ -1417,6 +1579,7 @@ export default function (pi: ExtensionAPI) {
         `inspectModifier: ${keyConfig.inspectModifier ?? "off"}  →  ${inspect}`,
         `pageOlderKey: ${keyConfig.pageOlderKey}  →  ${keyLabel(keyConfig.pageOlderKey)}`,
         `pageNewerKey: ${keyConfig.pageNewerKey}  →  ${keyLabel(keyConfig.pageNewerKey)}`,
+        `pickerKey: ${keyConfig.pickerKey ?? "off"}  →  ${keyConfig.pickerKey ? keyLabel(keyConfig.pickerKey) : "off (/saim-open still works)"}`,
       ];
       if (keysConfigResult.problems.length > 0) {
         lines.push("", "Problems:", ...keysConfigResult.problems.map((problem) => `  - ${problem}`));
@@ -1481,30 +1644,24 @@ export default function (pi: ExtensionAPI) {
           return;
         }
 
-        await ctx.ui.custom<void>(
-          (tui: any, theme: any, _keybindings: any, done: (result: void) => void) => {
-            activeDetailTui = tui;
-            activeDetailDone = done;
-            return new SubagentDetailOverlay(card, n, theme, done);
-          },
-          {
-            overlay: true,
-            overlayOptions: {
-              anchor: "center",
-              width: "80%",
-              maxHeight: "80%",
-              minWidth: 60,
-            },
-          }
-        );
-
-        activeDetailTui = null;
-        activeDetailDone = null;
-        syncAnimationTimer();
-        requestSubagentRender();
+        await openSubagentDetail(ctx, card, n);
       },
     });
   }
+
+  // One easy key and a command that open the subagent picker.
+  if (keyConfig.pickerKey !== undefined) {
+    pi.registerShortcut(keyConfig.pickerKey, {
+      description: "Pick a subagent to inspect",
+      handler: async (ctx) => openSubagentPicker(ctx),
+    });
+  }
+  pi.registerCommand("saim-open", {
+    description: keyConfig.pickerKey
+      ? `Pick a subagent to inspect (also ${keyLabel(keyConfig.pickerKey)})`
+      : "Pick a subagent to inspect",
+    handler: async (_args, ctx) => openSubagentPicker(ctx),
+  });
 
   pi.registerTool<typeof SubagentParams>({
     name: "subagent_create",

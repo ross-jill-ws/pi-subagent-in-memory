@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Subagent picker.** `Ctrl+Alt+S` (or the new `/saim-open` command) opens a list of the latest 9 subagents, newest first, with status and elapsed time. A digit, `↑`/`↓` + Enter, or a click on a row opens that subagent's detail overlay. It also reaches subagents paged out of the card window. The key is configurable as `pickerKey` (`"off"` unbinds it), and `/saim-keys` shows it.
 - **Configurable keys.** The TUI shortcuts now come from `<agent dir>/subagent-in-memory.json` (`~/.pi/agent/subagent-in-memory.json`): `inspectModifier` (default `ctrl+shift`) picks the prefix for the numbered inspect shortcuts, `pageOlderKey` / `pageNewerKey` (default `ctrl+alt+left` / `ctrl+alt+right`) set the paging keys. `"inspectModifier": "off"` unbinds the digits entirely. Invalid values are reported at session start instead of leaving a shortcut silently dead. New `/saim-keys` command prints the resolved bindings, the file path and any problems. The file is read at extension load, so a change needs `/reload`.
 
 ### Changed

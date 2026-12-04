@@ -83,6 +83,26 @@ Press **Ctrl+Shift+1** through **Ctrl+Shift+9** to open a detail popup for the *
 
 Plain `Ctrl+<digit>` is deliberately **not** the default: terminal multiplexers and terminal apps (tmux, Herdr, kitty, WezTerm layouts) claim it for their own tabs or spaces and swallow the key before pi sees it. Change the chord in [Keys](#-keys) if you prefer another.
 
+### 📋 Subagent Picker (`Ctrl+Alt+S` or `/saim-open`)
+
+One easy key instead of a numbered chord. **Ctrl+Alt+S** (or `/saim-open`) pops up a list of the latest 9 subagents, newest first, with their status and elapsed time:
+
+```text
+╭─ Subagents ─────────────────────────────────────╮
+│▸ 1  ✅ Picker test C                  #3  0:08 │
+│  2  ✅ Picker test B                  #2  0:11 │
+│  3  ⚡ Picker test A                  #1  0:14 │
+├─────────────────────────────────────────────────┤
+│ 1-9 or ↑↓+Enter or click to open · Esc to close │
+╰─────────────────────────────────────────────────╯
+```
+
+- Press a **digit**, use **↑/↓** (or `j`/`k`) and **Enter**, or **click** a row to open that subagent's detail overlay
+- **Escape** closes the list
+- Unlike the numbered shortcuts, it also reaches subagents paged out of the card window
+
+The key is configurable as `pickerKey` — see [Keys](#-keys).
+
 ### 📑 Paging Through Cards (`Ctrl+Alt+←/→`)
 
 When more subagents have been spawned than fit in the visible window (see `/saim-set-max-tui-overlays` below):
@@ -129,7 +149,8 @@ otherwise. Every field is optional:
 {
   "inspectModifier": "ctrl+shift",
   "pageOlderKey": "ctrl+alt+left",
-  "pageNewerKey": "ctrl+alt+right"
+  "pageNewerKey": "ctrl+alt+right",
+  "pickerKey": "ctrl+alt+s"
 }
 ```
 
@@ -138,6 +159,7 @@ otherwise. Every field is optional:
 | `inspectModifier` | `ctrl+shift` | Modifier prefix for the numbered inspect shortcuts. `"ctrl+shift"` binds `ctrl+shift+1` … `ctrl+shift+9`. Set `"alt"` for `alt+1`…`alt+9`, or `"off"` to leave the digits to the terminal. |
 | `pageOlderKey` | `ctrl+alt+left` | Page to older cards. |
 | `pageNewerKey` | `ctrl+alt+right` | Page to newer cards. |
+| `pickerKey` | `ctrl+alt+s` | Open the subagent picker. `"off"` unbinds it; `/saim-open` still works. |
 
 Rules the loader enforces, so a typo is reported instead of leaving a
 shortcut silently dead:
@@ -146,6 +168,8 @@ shortcut silently dead:
 - `inspectModifier` needs `ctrl`, `alt` or `super`: `shift` alone would capture plain shifted digits.
 - Paging keys need at least one modifier and a known key name (`left`, `pageup`, `f5`, `a`, `1`, …).
 - `"inspectModifier": "off"` (also `"none"`, `"false"`, `""`) unbinds the inspect shortcuts entirely.
+- `"pickerKey": "off"` unbinds the picker key; `/saim-open` still opens the picker.
+- No two of `pageOlderKey`, `pageNewerKey` and `pickerKey` may share a chord.
 
 The file is read when the extension loads, because pi registers extension
 shortcuts before the session exists — edit it and run `/reload`. Run
@@ -157,6 +181,7 @@ shortcuts before the session exists — edit it and run `/reload`. Run
 → inspectModifier: ctrl+shift  →  Ctrl+Shift+1 … Ctrl+Shift+9
 → pageOlderKey: ctrl+alt+left  →  Ctrl+Alt+←
 → pageNewerKey: ctrl+alt+right  →  Ctrl+Alt+→
+→ pickerKey: ctrl+alt+s  →  Ctrl+Alt+S
 ```
 
 ### 🎛️ Slash Commands
@@ -167,6 +192,7 @@ shortcuts before the session exists — edit it and run `/reload`. Run
 | `/saim-timeout [seconds]` | Show or set the default subagent timeout in seconds (default 1800, `0` = unlimited). A per-call `timeout` parameter overrides it. |
 | `/saim-toggle-overlay [on\|off\|toggle]` | Enable, disable, or toggle the subagent TUI overlay. When disabled, **no card widget is mounted even while subagents are actively running** — they continue executing silently in the background. |
 | `/saim-set-max-tui-overlays <N>` | Set the maximum number of cards displayed at once (1–9, default 3). Older cards remain accessible via **Ctrl+Alt+←/→**. |
+| `/saim-open` | Open the subagent picker (same as **Ctrl+Alt+S**). |
 | `/saim-keys` | Show the resolved key bindings, the config file path, and any problems in it. Restart with `/reload` after editing the file. |
 | `/saim-clear-tui-overlay` | Clear all subagent cards from the TUI and close any open detail overlay. |
 
