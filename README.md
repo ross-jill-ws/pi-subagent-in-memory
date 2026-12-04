@@ -75,11 +75,13 @@ Each running subagent is displayed as a colored card widget above the editor:
 
 ### 🔍 Subagent Detail Overlay (`Ctrl+Shift+N`)
 
-Press **Ctrl+Shift+1** through **Ctrl+Shift+9** to open a detail popup for the **N-th visible** subagent card (1 = leftmost/topmost in the current window):
+Press **Ctrl+Shift+1** through **Ctrl+Shift+9** to open a detail popup for the **N-th visible** subagent card (1 = leftmost/topmost in the current window), or **click the card**:
 
 - **Prompt** — Full prompt text with word wrapping (up to 5 lines)
 - **Messages** — Live-updating stream of the subagent's activity (text output, tool calls, status changes), always showing the latest 5 lines
 - Press the same **Ctrl+Shift+N** shortcut or **Escape** to close the overlay
+
+Clicking works in pi's fullscreen TUI mode (the default). In regular mode the terminal keeps the mouse for its own scrollback, so use the shortcut there.
 
 Plain `Ctrl+<digit>` is deliberately **not** the default: terminal multiplexers and terminal apps (tmux, Herdr, kitty, WezTerm layouts) claim it for their own tabs or spaces and swallow the key before pi sees it. Change the chord in [Keys](#-keys) if you prefer another.
 
