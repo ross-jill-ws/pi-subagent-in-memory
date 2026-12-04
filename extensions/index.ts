@@ -299,7 +299,9 @@ function renderSubagentCards(theme: any, width: number): string[] {
         badge: `#${sa.num}`,
         content,
         footer,
-        footerRight: `Ctrl+${sa.num}`,
+        // The shortcut counts by position in the visible window, not by the
+        // card's own number, so the hint must too once paging has started.
+        footerRight: `Ctrl+${i + idx + 1}`,
         colWidth,
         theme,
         cardTheme,
@@ -497,7 +499,7 @@ class SubagentDetailOverlay implements Focusable {
     }
 
     // Bottom border with right-aligned hint
-    const hint = ` Esc / Ctrl+${sa.num} `;
+    const hint = ` Esc / Ctrl+${this.cardNum} `;
     const hintLen = hint.length;
     const dashBefore = Math.max(0, innerW - hintLen);
     lines.push(
