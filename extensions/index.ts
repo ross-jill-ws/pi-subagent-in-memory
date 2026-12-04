@@ -165,6 +165,11 @@ const runningSubagents = new Map<string, RunningSubagent>();
 let currentCtx: { ui: any } | null = null;
 let mainSessionId = "unknown";
 let subagentCount = 0;
+// Display number for the next card. Taken synchronously when a subagent
+// starts, before any await: deriving it from subagents.length gave every
+// subagent started in parallel the same number, because their cards are only
+// pushed after session setup. Reset whenever the card list is cleared.
+let nextCardNum = 0;
 let flashTimer: ReturnType<typeof setInterval> | null = null;
 let widgetTui: any = null;
 let widgetMounted = false;
@@ -586,7 +591,7 @@ async function executeSubagent(
   }
 
   subagentCount++;
-  const subagentNum = subagents.length + 1; // display number based on currently visible cards
+  const subagentNum = ++nextCardNum;
   const outDir = join(".pi", "subagent-in-memory", mainSessionId, `subagent_${subagentCount}`);
   mkdirSync(outDir, { recursive: true });
 
@@ -1251,6 +1256,7 @@ export default function (pi: ExtensionAPI) {
     mainSessionId = ctx.sessionManager.getSessionId?.() ?? `session-${Date.now()}`;
     subagentCount = 0;
     subagents.length = 0;
+    nextCardNum = 0;
     runningSubagents.clear();
     activeDetailTui = null;
     activeDetailDone = null;
@@ -1333,6 +1339,7 @@ export default function (pi: ExtensionAPI) {
     description: "Clear subagent TUI cards and close any open detail overlay",
     handler: async (_args, ctx) => {
       subagents.length = 0;
+      nextCardNum = 0;
       windowOffset = 0;
       closeActiveDetail();
       unmountWidget();
