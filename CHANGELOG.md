@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Click a card to open it.** In fullscreen TUI mode, a left click on a subagent card opens the same detail overlay as `Ctrl+Shift+<N>`. Clicks in the gaps between cards, drags and wheel scrolling are left to pi. Card hints now read `click · Ctrl+Shift+N` when the card is wide enough. Regular TUI mode is unchanged: the terminal keeps the mouse there, so the shortcuts remain the way in.
 - **Configurable keys.** The TUI shortcuts now come from `<agent dir>/subagent-in-memory.json` (`~/.pi/agent/subagent-in-memory.json`): `inspectModifier` (default `ctrl+shift`) picks the prefix for the numbered inspect shortcuts, `pageOlderKey` / `pageNewerKey` (default `ctrl+alt+left` / `ctrl+alt+right`) set the paging keys. `"inspectModifier": "off"` unbinds the digits entirely. Invalid values are reported at session start instead of leaving a shortcut silently dead. New `/saim-keys` command prints the resolved bindings, the file path and any problems. The file is read at extension load, so a change needs `/reload`.
 
 ### Changed

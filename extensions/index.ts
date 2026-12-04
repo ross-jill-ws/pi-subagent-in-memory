@@ -31,6 +31,8 @@
  *   more subagents than the visible window allows (Ctrl+Alt+Left/Right by
  *   default). Both are set in <agent dir>/subagent-in-memory.json; see
  *   extensions/config.ts.
+ * - Click a card to open the same detail view (fullscreen TUI mode only;
+ *   in regular mode the terminal keeps the mouse).
  * - --saim-no-tui CLI flag to start with the overlay disabled
  *
  * Results are written to ./.pi/subagent-in-memory/<mainSessionId>/subagent_<N>/result.md
@@ -252,7 +254,29 @@ function closeActiveDetail() {
   activeDetailDone = null;
 }
 
-function renderSubagentCards(theme: any, width: number): string[] {
+/** Where one card sits in the widget's rendered lines, for mouse hit-testing. */
+interface CardHitBox {
+  top: number;     // first line (inclusive)
+  bottom: number;  // last line (exclusive)
+  left: number;    // first column (inclusive)
+  right: number;   // last column (exclusive)
+  card: SubagentCard;
+  position: number; // 1-based position within the visible window
+}
+
+/**
+ * Bottom-right hint on a card: how to open it. Mentions the click when the
+ * card is wide enough, and falls back to the bare shortcut (or just "click"
+ * when the shortcuts are switched off).
+ */
+function cardHint(position: number, colWidth: number): string {
+  if (!INSPECT_LABEL) return "click";
+  const shortcut = `${INSPECT_LABEL}+${position}`;
+  // Status (14) + elapsed (~8) + padding leaves room for the long form at ~48 cols.
+  return colWidth >= 48 ? `click · ${shortcut}` : shortcut;
+}
+
+function renderSubagentCards(theme: any, width: number, hitBoxes?: CardHitBox[]): string[] {
   if (!overlayEnabled) return [];
   const visible = getVisibleSubagents();
   if (visible.length === 0) return [];
@@ -311,7 +335,7 @@ function renderSubagentCards(theme: any, width: number): string[] {
         badge: `#${sa.num}`,
         content,
         footer,
-        ...(INSPECT_LABEL ? { footerRight: `${INSPECT_LABEL}+${sa.num}` } : {}),
+        footerRight: cardHint(idx + i + 1, colWidth),
         colWidth,
         theme,
         cardTheme,
@@ -329,6 +353,22 @@ function renderSubagentCards(theme: any, width: number): string[] {
       }
     }
 
+    // Record each real card's rectangle (not the blank fillers) so a click
+    // can be mapped back to the card under the pointer.
+    const rowTop = lines.length;
+    const realCount = Math.min(cols, visible.length - i);
+    for (let c = 0; c < realCount; c++) {
+      const left = c * (colWidth + gap);
+      hitBoxes?.push({
+        top: rowTop,
+        bottom: rowTop + cardHeight,
+        left,
+        right: left + colWidth,
+        card: visible[i + c],
+        position: i + c + 1,
+      });
+    }
+
     for (let row = 0; row < cardHeight; row++) {
       lines.push(rowCards.map((card) => card[row]).join(" ".repeat(gap)));
     }
@@ -341,6 +381,7 @@ class SubagentCardsWidget {
   private cachedWidth = -1;
   private cachedVersion = -1;
   private cachedLines: string[] = [];
+  private cachedHitBoxes: CardHitBox[] = [];
 
   constructor(
     private tui: any,
@@ -356,8 +397,32 @@ class SubagentCardsWidget {
     }
     this.cachedWidth = width;
     this.cachedVersion = widgetRenderVersion;
-    this.cachedLines = renderSubagentCards(this.theme, width);
+    const hitBoxes: CardHitBox[] = [];
+    this.cachedLines = renderSubagentCards(this.theme, width, hitBoxes);
+    this.cachedHitBoxes = hitBoxes;
     return this.cachedLines;
+  }
+
+  /**
+   * Left-click a card to open its detail overlay (fullscreen mode only; in
+   * regular mode the terminal keeps the mouse). The press is claimed so pi
+   * delivers the matching click to us; the overlay opens on click, so a drag
+   * that starts on a card does nothing.
+   */
+  handleMouse(event: any): any {
+    if (event.type !== "press" && event.type !== "click") return undefined;
+    if (event.button === "right" || event.button === "middle") return undefined;
+    if (event.type === "press" && event.button !== "left") return undefined;
+    // Hit boxes describe the last render; ignore events for a different width.
+    if (event.width !== this.cachedWidth) return undefined;
+    const hit = this.cachedHitBoxes.find(
+      (box) => event.y >= box.top && event.y < box.bottom && event.x >= box.left && event.x < box.right,
+    );
+    if (!hit) return undefined;
+    if (event.type === "click" && currentCtx) {
+      void openSubagentDetail(currentCtx, hit.card, hit.position);
+    }
+    return { handled: true };
   }
 
   invalidate(): void {
@@ -415,6 +480,38 @@ function requestSubagentRender() {
   ensureSubagentWidget();
   try { widgetTui?.requestRender(); } catch {}
   try { activeDetailTui?.requestRender(); } catch {}
+}
+
+/**
+ * Open the detail overlay for one card. Shared by the numbered inspect
+ * shortcuts and by clicking a card. `position` is the card's 1-based place in
+ * the visible window, shown in the overlay title.
+ */
+async function openSubagentDetail(ctx: { ui: any }, card: SubagentCard, position: number): Promise<void> {
+  // A detail overlay is already open (e.g. a double click): don't stack another.
+  if (activeDetailDone) return;
+
+  await ctx.ui.custom<void>(
+    (tui: any, theme: any, _keybindings: any, done: (result: void) => void) => {
+      activeDetailTui = tui;
+      activeDetailDone = done;
+      return new SubagentDetailOverlay(card, position, theme, done);
+    },
+    {
+      overlay: true,
+      overlayOptions: {
+        anchor: "center",
+        width: "80%",
+        maxHeight: "80%",
+        minWidth: 60,
+      },
+    }
+  );
+
+  activeDetailTui = null;
+  activeDetailDone = null;
+  syncAnimationTimer();
+  requestSubagentRender();
 }
 
 // ── Detail overlay component ────────────────────────────────────
@@ -1481,27 +1578,7 @@ export default function (pi: ExtensionAPI) {
           return;
         }
 
-        await ctx.ui.custom<void>(
-          (tui: any, theme: any, _keybindings: any, done: (result: void) => void) => {
-            activeDetailTui = tui;
-            activeDetailDone = done;
-            return new SubagentDetailOverlay(card, n, theme, done);
-          },
-          {
-            overlay: true,
-            overlayOptions: {
-              anchor: "center",
-              width: "80%",
-              maxHeight: "80%",
-              minWidth: 60,
-            },
-          }
-        );
-
-        activeDetailTui = null;
-        activeDetailDone = null;
-        syncAnimationTimer();
-        requestSubagentRender();
+        await openSubagentDetail(ctx, card, n);
       },
     });
   }
